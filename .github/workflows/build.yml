@@ -2,10 +2,6 @@ name: Build APK
 
 on:
   workflow_dispatch:
-    inputs:
-      release_tag:
-        required: false
-        type: string
   push:
     branches:
       - master
@@ -26,6 +22,42 @@ jobs:
         submodules: 'recursive'
         fetch-depth: '0'
         persist-credentials: false
+
+    - name: Generate black-gold launcher icons
+      run: |
+        pip install --quiet pillow
+        python3 - <<'PY'
+        from PIL import Image, ImageDraw
+        import os
+        base = "V2rayNG/app/src/main/res"
+        sizes = {"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}
+        def bolt(draw, s, color):
+            pts = [(0.56,0.08),(0.30,0.54),(0.47,0.54),(0.40,0.92),(0.72,0.42),(0.53,0.42)]
+            draw.polygon([(x*s,y*s) for x,y in pts], fill=color)
+        for folder, s in sizes.items():
+            d = os.path.join(base, folder)
+            if not os.path.isdir(d):
+                continue
+            for name in os.listdir(d):
+                if not name.endswith(".png"):
+                    continue
+                path = os.path.join(d, name)
+                with Image.open(path) as old:
+                    w, h = old.size
+                img = Image.new("RGBA", (w,h), (0,0,0,0))
+                dr = ImageDraw.Draw(img)
+                if "foreground" in name:
+                    bolt(dr, w, (246,226,122,255))
+                elif "round" in name:
+                    dr.ellipse([1,1,w-2,h-2], fill=(10,10,10,255), outline=(212,175,55,255), width=max(2,w//36))
+                    bolt(dr, w, (212,175,55,255))
+                else:
+                    r = w//5
+                    dr.rounded_rectangle([1,1,w-2,h-2], radius=r, fill=(10,10,10,255), outline=(212,175,55,255), width=max(2,w//36))
+                    bolt(dr, w, (212,175,55,255))
+                img.save(path)
+        print("icons generated")
+        PY
 
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
@@ -86,79 +118,40 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
-    - name: Decode Keystore
-      uses: timheuer/base64-to-file@v2.0.0
-      id: android_keystore
-      with:
-        fileName: "android_keystore.jks"
-        encodedString: ${{ secrets.APP_KEYSTORE_BASE64 }}
-
     - name: Build APK
+      env:
+        # Preset subscription injected from a repository secret, never committed.
+        PRESET_SUB_URL: ${{ secrets.PRESET_SUB_URL }}
       run: |
         cd ${{ github.workspace }}/V2rayNG
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
-        ./gradlew licenseFdroidReleaseReport -PNDK_VERSION="$NDK_VERSION"
-        ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
-    
+        ./gradlew assemblePlaystoreDebug -PNDK_VERSION="$NDK_VERSION"
+
     - name: Upload arm64-v8a APK
       uses: actions/upload-artifact@v7
       if: ${{  success() }}
       with:
         name: arm64-v8a
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*arm64-v8a*.apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*arm64-v8a*.apk
 
     - name: Upload armeabi-v7a APK
       uses: actions/upload-artifact@v7
       if: ${{  success() }}
       with:
         name: armeabi-v7a
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*armeabi-v7a*.apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*armeabi-v7a*.apk
 
     - name: Upload x86 APK
       uses: actions/upload-artifact@v7
       if: ${{  success() }}
       with:
         name: x86-apk
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*x86*.apk
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*x86*.apk
 
     - name: Upload universal APK
       uses: actions/upload-artifact@v7
       if: ${{ success() }}
       with:
         name: universal-apk
-        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/release/*universal*.apk
-
-  sign-and-release:
-    needs: build
-    runs-on: ubuntu-26.04
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-    permissions:
-      contents: write # upload-release-action uploads the APKs, their signatures and the public key to the release
-
-    steps:
-      - name: Download APK artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: release
-
-      - name: Sign APK files
-        run: |
-          printf '%s' "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --batch --import
-          KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
-          mkdir -p release-files
-
-          find release -type f -name '*.apk' | while read apk; do
-            cp "$apk" release-files/
-            gpg --batch --yes --local-user "$KEY" --detach-sign --output "release-files/$(basename "$apk").sig" "$apk"
-          done
-
-          gpg --armor --export "$KEY" > release-files/v2rayN-public-key.asc
-
-      - name: Upload APKs, signatures and public key to release
-        uses: svenstaro/upload-release-action@v2
-        with:
-          file: release-files/*
-          tag: ${{ inputs.release_tag }}
-          file_glob: true
-          prerelease: true
+        path: ${{ github.workspace }}/V2rayNG/app/build/outputs/apk/*/debug/*universal*.apk
