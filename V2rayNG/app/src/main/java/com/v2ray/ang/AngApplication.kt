@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.v2ray.ang.AppConfig.ANG_PACKAGE
 import com.v2ray.ang.handler.AppLocaleManager
+import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.mobile.compose.ThemeManager
@@ -36,6 +37,22 @@ class AngApplication : Application() {
         super.onCreate()
 
         MmkvManager.initialize(this)
+
+        // Preset subscription (personal build): injected at build time via
+        // PRESET_SUB_URL, never committed to source. Added once on first launch.
+        if (BuildConfig.PRESET_SUB_URL.isNotBlank() &&
+            MmkvManager.decodeSubscriptions().isEmpty()
+        ) {
+            MmkvManager.encodeSubscription(
+                "",
+                SubscriptionItem(
+                    remarks = "CFnew",
+                    url = BuildConfig.PRESET_SUB_URL,
+                    enabled = true,
+                    autoUpdate = true
+                )
+            )
+        }
 
         AppLocaleManager.initialize(this)
 
