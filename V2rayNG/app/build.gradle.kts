@@ -20,11 +20,11 @@ android {
     ndkVersion = providers.gradleProperty("NDK_VERSION").getOrElse("30.0.16248370")
 
     defaultConfig {
-        applicationId = "com.v2ray.ang"
+        applicationId = "com.muse.colav2ray"
         minSdk = 24
         targetSdk = 37
-        versionCode = 765
-        versionName = "2.4.5"
+        versionCode = 766
+        versionName = "2.4.5-cola"
 
         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {
@@ -134,9 +134,17 @@ androidComponents {
     onVariants { variant ->
         val isFdroid = variant.productFlavors.any { it.first == "distribution" && it.second == "fdroid" }
         val distribution = if (isFdroid) "F-Droid" else "Play Store"
+        // Preset subscription is injected at build time (CI secret / env), never committed.
+        val presetSubUrl = (System.getenv("PRESET_SUB_URL")
+            ?: providers.gradleProperty("PRESET_SUB_URL").orNull
+            ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
         checkNotNull(variant.buildConfigFields) { "BuildConfig must be enabled for ${variant.name}" }.put(
             "DISTRIBUTION",
             BuildConfigField("String", "\"$distribution\"", null)
+        )
+        checkNotNull(variant.buildConfigFields).put(
+            "PRESET_SUB_URL",
+            BuildConfigField("String", "\"$presetSubUrl\"", null)
         )
         val distributionSuffix = if (isFdroid) "-fdroid" else ""
         val abiVersionCodes = mapOf(
@@ -147,7 +155,7 @@ androidComponents {
             val abi = output.filters.firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }
                 ?.identifier ?: "universal"
             output.outputFileName.set(output.versionName.map { versionName ->
-                "v2rayNG_${versionName}${distributionSuffix}_${abi}.apk"
+                "ColaV2ray_${versionName}${distributionSuffix}_${abi}.apk"
             })
 
             val abiVersionCode = abiVersionCodes[abi] ?: return@forEach
